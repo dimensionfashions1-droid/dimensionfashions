@@ -9,19 +9,29 @@ import { ArrowRight, Loader2 } from 'lucide-react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { PasswordInput } from '@/components/ui/password-input'
+import { TurnstileWidget, useTurnstile } from '@/components/auth/TurnstileWidget'
 import { useToast } from "@/hooks/use-toast"
 
 export default function StoreLoginPage() {
   const { toast } = useToast()
   const [isLoading, setIsLoading] = useState(false)
+  const { token: captchaToken, setToken: setCaptchaToken, resetKey: captchaResetKey, reset: resetCaptcha, isEnabled: isTurnstileEnabled } = useTurnstile()
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (isTurnstileEnabled && !captchaToken) {
+      toast({
+        variant: "destructive",
+        description: "Please complete the security verification.",
+      })
+      return
+    }
     setIsLoading(true)
     const formData = new FormData(e.currentTarget)
     const result = await login(formData)
     setIsLoading(false)
     if (result?.error) {
+      resetCaptcha()
       toast({
         variant: "destructive",
         description: result.error,
@@ -91,6 +101,12 @@ export default function StoreLoginPage() {
                   />
                 </div>
               </div>
+
+              <TurnstileWidget
+                token={captchaToken}
+                onTokenChange={setCaptchaToken}
+                resetKey={captchaResetKey}
+              />
 
               <Button disabled={isLoading} type="submit" className="w-full h-11 text-base font-medium rounded-md shadow-sm bg-black hover:bg-accent hover:text-white transition-all duration-300 group">
                 {isLoading ? (

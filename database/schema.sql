@@ -18,18 +18,34 @@ CREATE TABLE public.users (
   PRIMARY KEY (id)
 );
 
--- Trigger to auto-create user profile
+-- Trigger to auto-create user profile after email confirmation and reject spam names
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS trigger AS $$
+DECLARE
+  v_first text := COALESCE(new.raw_user_meta_data->>'first_name', '');
+  v_last text := COALESCE(new.raw_user_meta_data->>'last_name', '');
 BEGIN
+  IF new.email_confirmed_at IS NULL THEN
+    RETURN new;
+  END IF;
+
+  IF length(v_first) > 60 OR length(v_last) > 60
+     OR v_first ~* '(https?://|www\.|bit\.ly|tinyurl|t\.me)'
+     OR v_last ~* '(https?://|www\.|bit\.ly|tinyurl|t\.me)' THEN
+    RAISE EXCEPTION 'Invalid profile name';
+  END IF;
+
   INSERT INTO public.users (id, first_name, last_name)
-  VALUES (new.id, new.raw_user_meta_data->>'first_name', new.raw_user_meta_data->>'last_name');
+  VALUES (new.id, nullif(trim(v_first), ''), nullif(trim(v_last), ''))
+  ON CONFLICT (id) DO NOTHING;
+
   RETURN new;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
-CREATE OR REPLACE TRIGGER on_auth_user_created
-  AFTER INSERT ON auth.users
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT OR UPDATE OF email_confirmed_at ON auth.users
   FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();
 
 -- 3. Categories
